@@ -1,1 +1,2 @@
 __logEvent({"domain":"imdb.com","end":"2026-12-02T04:43:33.847Z","secs":10,"source":"chrome","title":"Godzilla Minus One (2023) - IMDb","ts":"2026-12-02T04:43:23.698Z","type":"web","url":"https://www.imdb.com/title/tt23289160"});
+__logEvent({"domain":"biblegateway.com","end":"2026-12-02T21:58:48.404Z","secs":33,"source":"chrome","title":"Philippians 3 NIV - No Confidence in the Flesh - Further, - Bible Gateway","ts":"2026-12-02T21:58:15.033Z","type":"web","url":"https://www.biblegateway.com/passage/?search=Philippians%203&version=NIV"});

@@ -1,0 +1,1 @@
+__logEvent({"domain":"biblegateway.com","end":"2026-12-12T03:48:03.055Z","secs":8,"source":"chrome","title":"2 Corinthians 7:5-7 NIV - For when we came into Macedonia, we had - Bible Gateway","ts":"2026-12-12T03:47:54.658Z","type":"web","url":"https://www.biblegateway.com/passage/?search=2+Corinthians+7%3A5-7&version=NIV"});

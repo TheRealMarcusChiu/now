@@ -1,0 +1,1 @@
+__logEvent({"domain":"barleyandsage.com","end":"2026-12-13T14:53:27.327Z","secs":7,"source":"chrome","title":"Brown Butter Espresso Chocolate Chip Cookies ~ Barley & Sage","ts":"2026-12-13T14:53:20.645Z","type":"web","url":"https://www.barleyandsage.com/espresso-chocolate-chip-cookies/"});

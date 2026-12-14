@@ -1,1 +1,2 @@
 __logEvent({"domain":"en.wikipedia.org","end":"2026-12-14T00:50:28.406Z","secs":8,"source":"chrome","title":"Godzilla (1954 film) - Wikipedia","ts":"2026-12-14T00:50:20.460Z","type":"web","url":"https://en.wikipedia.org/wiki/Godzilla_(1954_film)"});
+__logEvent({"domain":"tinypng.com","end":"2026-12-14T13:41:48.333Z","secs":16,"source":"chrome","title":"TinyPNG – Image Compressor: AVIF, JPEG XL, WebP, PNG, JPEG","ts":"2026-12-14T13:41:32.029Z","type":"web","url":"https://tinypng.com/"});

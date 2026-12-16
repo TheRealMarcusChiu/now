@@ -24,10 +24,16 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["*://www.youtube.com/*"],
+      "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"],
       "js": ["content-youtube.js"],
       "run_at": "document_idle"
     }
   ],
-  "options_page": "options.html"
+  "options_page": "options.html",
+  "commands": {
+    "log-now": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Log the current page now"
+    }
+  }
 }

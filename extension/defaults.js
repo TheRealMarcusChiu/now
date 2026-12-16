@@ -50,8 +50,47 @@ const LT_DEFAULT_EXCLUDED_URLS = [
   'https://www.reddit.com/',
 ];
 
+// Exclusion entries are exact domains or glob patterns (* = anything), e.g. "*.lan".
+// Domains are compared with "www." stripped, so "*.chase.com" must also cover the
+// bare "chase.com" (what www.chase.com becomes) — otherwise every "*.bank.com"
+// default silently fails to match the site's main domain.
+function ltMatchesPattern(domain, pat) {
+  if (!domain || !pat) return false;
+  domain = domain.toLowerCase();
+  pat = pat.toLowerCase().replace(/^www\./, '');
+  if (!pat.includes('*')) return domain === pat;
+  if (pat.startsWith('*.') && domain === pat.slice(2)) return true;
+  const re = new RegExp('^' + pat.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
+  return re.test(domain);
+}
+
+// Query params worth keeping when a URL is published (everything else — tokens,
+// OAuth codes, search terms, session ids — is dropped). host → allowed params.
+const LT_KEEP_PARAMS = {
+  'youtube.com': ['v', 'list'],
+  'm.youtube.com': ['v', 'list'],
+};
+
+// The URL as it goes into the public log: no fragment, no query string except
+// allowlisted params (e.g. YouTube's ?v=), capped at 500 chars.
+function ltCleanUrl(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '');
+    const keep = LT_KEEP_PARAMS[host] || [];
+    const params = new URLSearchParams();
+    for (const k of keep) if (u.searchParams.has(k)) params.set(k, u.searchParams.get(k));
+    const qs = params.toString();
+    return (u.origin + u.pathname + (qs ? '?' + qs : '')).slice(0, 500);
+  } catch {
+    return (url || '').split(/[?#]/)[0].slice(0, 500);
+  }
+}
+
 // expose on the global (service worker + window) so other scripts can read them
 if (typeof globalThis !== 'undefined') {
   globalThis.LT_DEFAULT_EXCLUDED = LT_DEFAULT_EXCLUDED;
   globalThis.LT_DEFAULT_EXCLUDED_URLS = LT_DEFAULT_EXCLUDED_URLS;
+  globalThis.ltMatchesPattern = ltMatchesPattern;
+  globalThis.ltCleanUrl = ltCleanUrl;
 }

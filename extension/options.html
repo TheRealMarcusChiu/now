@@ -2,84 +2,206 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Life Tracker — options</title>
+<title>Life Tracker — rules</title>
 <style>
+  :root {
+    --bg: #0f0c09; --panel: #14110b; --panel2: #191510; --line: #2a2218; --line2: #3a2f1a;
+    --ink: #ece1cf; --mute: #8c8170; --faint: #5f574a; --gold: #d8a942; --gold2: #b78f3a;
+    --allow: #8faa6e; --ignore: #e7b0a4;
+  }
   * { box-sizing: border-box; }
-  body { background: #0f0c09; color: #ece1cf; font-family: 'JetBrains Mono', ui-monospace, monospace; padding: 48px 40px 80px; max-width: 820px; margin: 0 auto; }
+  body { background: var(--bg); color: var(--ink); font-family: 'JetBrains Mono', ui-monospace, monospace; padding: 44px 32px 80px; max-width: 1240px; margin: 0 auto; }
   h1 { font-family: Georgia, serif; font-style: italic; font-weight: 500; font-size: 30px; margin: 0 0 6px; }
-  .lede { color: #8c8170; font-size: 12.5px; line-height: 1.8; margin: 0 0 34px; }
-  section { border-top: 1px solid #221c14; padding: 30px 0; }
-  h2 { font-family: Georgia, serif; font-style: italic; font-weight: 500; font-size: 20px; margin: 0 0 4px; color: #ece1cf; }
-  .desc { color: #8c8170; font-size: 12px; line-height: 1.7; margin: 0 0 16px; }
-  .desc code, .lede code { color: #d8a942; }
-  label { display: block; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: #8c8170; margin-bottom: 9px; }
-  input { width: 100%; background: #14110b; border: 1px solid #2a2218; border-radius: 6px; color: #ece1cf; font-size: 14px; padding: 11px 13px; outline: none; font-family: inherit; }
-  input:focus, textarea:focus { border-color: #d8a942; }
-  textarea { width: 100%; height: 300px; resize: vertical; background: #14110b; border: 1px solid #2a2218; border-radius: 8px; color: #ece1cf; font-size: 13px; line-height: 1.7; padding: 14px 16px; outline: none; font-family: inherit; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
-  textarea::placeholder { color: #463f33; }
-  .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
-  button { background: #d8a942; color: #0f0c09; border: none; border-radius: 6px; padding: 11px 22px; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; font-family: inherit; }
+  .lede { color: var(--mute); font-size: 12.5px; line-height: 1.8; margin: 0 0 28px; max-width: 760px; }
+  section { border-top: 1px solid #221c14; padding: 28px 0; }
+  h2 { font-family: Georgia, serif; font-style: italic; font-weight: 500; font-size: 20px; margin: 0 0 4px; }
+  .desc { color: var(--mute); font-size: 12px; line-height: 1.7; margin: 0 0 16px; max-width: 760px; }
+  code { color: var(--gold); }
+  label.cap { display: block; font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); margin-bottom: 9px; }
+  input[type=text], input[type=number], select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: inherit; font-size: 13px; padding: 10px 12px; outline: none; min-width: 0; }
+  input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--gold); }
+  input::placeholder { color: #463f33; }
+  button { background: var(--gold); color: var(--bg); border: none; border-radius: 6px; padding: 10px 18px; font: inherit; font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; }
   button:hover { background: #e6bb58; }
-  button.ghost { background: transparent; border: 1px solid #3a2f1a; color: #d8a942; }
-  button.ghost:hover { border-color: #d8a942; color: #ece1cf; }
-  button.danger { background: transparent; border: 1px solid #6b2c20; color: #e7b0a4; }
+  button.ghost { background: transparent; border: 1px solid var(--line2); color: var(--gold); }
+  button.ghost:hover { border-color: var(--gold); color: var(--ink); }
+  button.danger { background: transparent; border: 1px solid #6b2c20; color: var(--ignore); }
   button.danger:hover { border-color: #a34432; color: #ffd9cf; }
-  .count { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #5f574a; margin-left: auto; }
-  .msg { font-size: 12px; }
-  .ok { color: #8faa6e; } .bad { color: #e7b0a4; } .dim { color: #8c8170; }
-  .hint { font-size: 11px; color: #5f574a; line-height: 1.7; margin-top: 12px; }
-  .hint b { color: #b78f3a; font-weight: 500; }
-  .toprow { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+  .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+  .msg { font-size: 12px; } .ok { color: var(--allow); } .bad { color: var(--ignore); } .dim { color: var(--mute); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+
+  /* segmented control */
+  .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; }
+  .seg button { background: transparent; color: var(--mute); border-radius: 0; padding: 9px 16px; letter-spacing: 0.1em; }
+  .seg button + button { border-left: 1px solid var(--line2); }
+  .seg button:hover { background: transparent; color: var(--ink); }
+  .seg button.sel-allow { background: var(--allow); color: var(--bg); }
+  .seg button.sel-ignore { background: var(--ignore); color: var(--bg); }
+
+  /* tester */
+  .tester { display: flex; gap: 10px; }
+  .tester input { flex: 1; }
+  .verdict { margin-top: 12px; font-size: 12.5px; display: flex; gap: 9px; align-items: center; min-height: 20px; }
+  .vdot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
+  .verdict.on .vdot { background: var(--allow); } .verdict.off .vdot { background: var(--ignore); }
+  .verdict b { font-weight: 500; } .verdict.on b { color: var(--allow); } .verdict.off b { color: var(--ignore); }
+
+  /* ---- board ---- */
+  .board { display: grid; grid-template-columns: 0.8fr 1fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 980px) { .board { grid-template-columns: 1fr; } }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-height: 220px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.12s, background 0.12s; }
+  .col.over { border-color: var(--gold); background: #1a1610; }
+  .colhead { display: flex; align-items: baseline; gap: 8px; }
+  .colhead h3 { margin: 0; font-family: Georgia, serif; font-style: italic; font-weight: 500; font-size: 17px; }
+  .col.allow h3 { color: var(--allow); } .col.ignore h3 { color: var(--ignore); } .col.seen h3 { color: var(--gold); }
+  .colhead .n { font-size: 11px; color: var(--faint); margin-left: auto; letter-spacing: 0.08em; }
+  .colsub { font-size: 11px; color: var(--faint); line-height: 1.6; margin-top: -4px; }
+  .addrow { display: flex; gap: 6px; }
+  .addrow input { flex: 1; font-size: 12px; padding: 8px 10px; }
+  .addrow button { padding: 8px 12px; font-size: 14px; letter-spacing: 0; }
+  .filter { font-size: 12px; padding: 7px 10px; width: 100%; }
+  .list { display: flex; flex-direction: column; gap: 8px; min-height: 40px; max-height: 62vh; overflow-y: auto; padding-right: 2px; }
+  .list::-webkit-scrollbar { width: 6px; } .list::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 3px; }
+  .empty { font-size: 11.5px; color: var(--faint); border: 1px dashed var(--line2); border-radius: 8px; padding: 18px 12px; text-align: center; line-height: 1.6; }
+  .dropline { height: 3px; border-radius: 2px; background: var(--gold); margin: -2px 0; }
+
+  .dcard { background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--line2); border-radius: 8px; }
+  .dcard.allow { border-left-color: var(--allow); } .dcard.ignore { border-left-color: var(--ignore); }
+  .dcard.dragging, .prow.dragging { opacity: 0.35; }
+  .dhead { display: flex; align-items: center; gap: 8px; padding: 9px 10px; cursor: grab; user-select: none; }
+  .dhead:active { cursor: grabbing; }
+  .grip { color: var(--faint); font-size: 13px; letter-spacing: -2px; flex: none; }
+  .pat { font-size: 13px; word-break: break-all; flex: 1; min-width: 0; }
+  .pat.wild { color: var(--gold); }
+  .pat input { width: 100%; font-size: 13px; padding: 4px 6px; }
+  .badge { font-size: 10px; color: var(--mute); border: 1px solid var(--line2); border-radius: 10px; padding: 1px 7px; flex: none; }
+  .ib { background: transparent; border: none; color: var(--faint); padding: 2px 5px; font-size: 13px; letter-spacing: 0; cursor: pointer; flex: none; border-radius: 4px; }
+  .ib:hover { background: var(--line); color: var(--ink); }
+  .ib.x:hover { color: var(--ignore); }
+  .dbody { border-top: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .dbody .help { font-size: 10.5px; color: var(--faint); line-height: 1.6; }
+  .plist { display: flex; flex-direction: column; gap: 6px; min-height: 8px; }
+  .prow { display: flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; }
+  .prow .pgrip { cursor: grab; color: var(--faint); font-size: 12px; letter-spacing: -2px; padding: 0 2px; user-select: none; }
+  .prow select, .prow input { font-size: 11.5px; padding: 5px 6px; }
+  .prow input { flex: 1; }
+  .pact { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; padding: 5px 8px; border-radius: 5px; flex: none; }
+  .pact.allow { background: var(--allow); color: var(--bg); } .pact.ignore { background: var(--ignore); color: var(--bg); }
+  .pact:hover { filter: brightness(1.1); }
+  .addpath { align-self: flex-start; font-size: 10.5px; padding: 6px 10px; }
+
+  .chip { display: flex; align-items: center; gap: 8px; background: var(--panel2); border: 1px dashed var(--line2); border-radius: 8px; padding: 8px 10px; cursor: grab; user-select: none; }
+  .chip .pat { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; }
+  .chip .visits { font-size: 10px; color: var(--faint); flex: none; }
+
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 11px; color: var(--mute); margin: 0 0 14px; line-height: 1.6; }
+  .legend b { color: var(--ink); font-weight: 500; }
+  textarea { width: 100%; height: 160px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: inherit; font-size: 12px; padding: 12px; outline: none; resize: vertical; }
+  textarea:focus { border-color: var(--gold); }
+  .toast { position: fixed; right: 22px; bottom: 22px; background: var(--gold); color: var(--bg); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; padding: 7px 12px; border-radius: 5px; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
 </style>
 </head>
 <body>
   <h1>Life Tracker</h1>
-  <p class="lede">Settings for the tracker. Edits here sync live with the toolbar popup.</p>
+  <p class="lede">Nothing is logged unless a rule allows it. Drag sites into <b style="color:var(--allow)">Allowed</b> to start logging them, then add path rules to fine-tune which pages count. Changes save instantly and sync with the toolbar popup.</p>
 
   <section style="border-top:none; padding-top:0;">
-    <div class="toprow">
-      <input type="checkbox" id="paused" style="width:auto; accent-color:#d8a942;">
-      <label for="paused" style="margin:0; text-transform:none; letter-spacing:normal; font-size:13px; color:#ece1cf; cursor:pointer;">Pause all tracking</label>
-    </div>
-    <h2>Server endpoint</h2>
-    <p class="desc">Where logged events are sent — the Node server from your repo (<code>node server/server.mjs</code>). Leave empty to use the same origin the site is served from.</p>
-    <label for="endpoint">Endpoint</label>
-    <input id="endpoint" type="text" placeholder="https://git.now.lan">
-    <div class="bar">
-      <button id="test" class="ghost">Test connection</button>
-      <button id="saveEndpoint">Save</button>
-      <span id="teststatus" class="msg"></span>
-      <span id="endpointStatus" class="msg ok"></span>
+    <div class="grid2">
+      <div>
+        <h2>Unlisted sites</h2>
+        <p class="desc">What happens on a site that has no card on the board below.</p>
+        <div class="seg" id="unlistedSeg">
+          <button data-v="ignore">Ignore (default)</button>
+          <button data-v="allow">Log</button>
+        </div>
+        <h2 style="margin-top:26px">Minimum time on page</h2>
+        <p class="desc">A page is only logged once you've spent at least this long on it. Shorter visits are dropped. YouTube watch time uses the same minimum.</p>
+        <div class="bar" style="margin-top:0">
+          <input type="number" id="minSeconds" min="1" max="3600" step="1" style="width:110px">
+          <span class="dim" style="font-size:12px">seconds</span>
+          <span id="minStatus" class="msg"></span>
+        </div>
+        <div class="bar" style="margin-top:18px">
+          <input type="checkbox" id="paused" style="accent-color:var(--gold); margin:0">
+          <label for="paused" style="font-size:13px; cursor:pointer;">Pause all tracking</label>
+        </div>
+      </div>
+      <div>
+        <h2>Test a URL</h2>
+        <p class="desc">Paste any address to see whether it would be logged, and which rule decides.</p>
+        <div class="tester">
+          <input type="text" id="testUrl" placeholder="https://www.youtube.com/watch?v=…" spellcheck="false">
+        </div>
+        <div class="verdict" id="testVerdict"><span class="vdot"></span><span id="testText" class="dim">—</span></div>
+      </div>
     </div>
   </section>
 
   <section>
-    <h2>Ignored domains</h2>
-    <p class="desc">One entry per line — an exact host or a glob pattern. These are never logged.</p>
-    <textarea id="domains" spellcheck="false" placeholder="example.com&#10;*.lan&#10;mail.google.com"></textarea>
-    <div class="bar">
-      <button id="saveDomains">Save domains</button>
-      <button id="resetDomains" class="danger">Reset to defaults</button>
-      <span id="domainsStatus" class="msg"></span>
-      <span id="domainsCount" class="count"></span>
+    <h2>Rules board</h2>
+    <p class="desc">Drag cards between columns. Open a card (▸) to add path rules. They're checked top to bottom, the first match decides, and you can drag them to reorder. If no path rule matches, the card's column decides.</p>
+    <div class="legend">
+      <span><b>example.com</b> exact site</span>
+      <span><b style="color:var(--gold)">*.example.com</b> site + all subdomains</span>
+      <span><b style="color:var(--gold)">login.*</b> any host starting with login.</span>
+      <span>more specific card wins · tie → ignore</span>
+      <span><b>is exactly /watch?v=abc</b> that page; listed params must match, extras ok</span>
     </div>
-    <div class="hint"><b>*</b> matches anything — <b>*.lan</b> ignores every host ending in <code>.lan</code>; <b>login.*</b> ignores every <code>login.</code>-prefixed host. Blank lines and <code>#</code> comments are ignored.</div>
+    <div class="board" id="board">
+      <div class="col seen" data-col="seen">
+        <div class="colhead"><h3>Recently seen</h3><span class="n" id="nSeen"></span></div>
+        <div class="colsub">Sites you visited that no card covers. Stored only in this browser. Drag one into a column.</div>
+        <div class="list" id="listSeen"></div>
+        <button class="ghost" id="clearSeen" style="align-self:flex-start; font-size:10.5px; padding:6px 10px">Clear list</button>
+      </div>
+      <div class="col allow" data-col="allow">
+        <div class="colhead"><h3>Allowed</h3><span class="n" id="nAllow"></span></div>
+        <div class="addrow"><input type="text" id="addAllow" placeholder="add domain or *.pattern" spellcheck="false"><button id="addAllowBtn" title="Add">+</button></div>
+        <div class="list" id="listAllow"></div>
+      </div>
+      <div class="col ignore" data-col="ignore">
+        <div class="colhead"><h3>Ignored</h3><span class="n" id="nIgnore"></span></div>
+        <div class="addrow"><input type="text" id="addIgnore" placeholder="add domain or *.pattern" spellcheck="false"><button id="addIgnoreBtn" title="Add">+</button></div>
+        <input type="text" class="filter" id="filterIgnore" placeholder="filter…" spellcheck="false">
+        <div class="list" id="listIgnore"></div>
+      </div>
+    </div>
   </section>
 
   <section>
-    <h2>Ignored URLs</h2>
-    <p class="desc">One full URL per line. More specific than a domain — ignores a single page while the rest of the site keeps logging.</p>
-    <textarea id="urls" spellcheck="false" placeholder="https://www.youtube.com/&#10;https://x.com/home"></textarea>
-    <div class="bar">
-      <button id="saveUrls">Save URLs</button>
-      <button id="resetUrls" class="danger">Reset to defaults</button>
-      <span id="urlsStatus" class="msg"></span>
-      <span id="urlsCount" class="count"></span>
+    <div class="grid2">
+      <div>
+        <h2>Server endpoint</h2>
+        <p class="desc">Where logged events are sent: the Node server from your repo (<code>node server/server.mjs</code>).</p>
+        <label class="cap" for="endpoint">Endpoint</label>
+        <input id="endpoint" type="text" placeholder="https://git.now.lan" style="width:100%">
+        <div class="bar">
+          <button id="test" class="ghost">Test connection</button>
+          <button id="saveEndpoint">Save</button>
+          <span id="teststatus" class="msg"></span>
+        </div>
+      </div>
+      <div>
+        <h2>Backup</h2>
+        <p class="desc">Export the board as JSON, or paste one in and import it. Reset restores a board with nothing allowed and the built-in sensitive-site list ignored.</p>
+        <textarea id="io" spellcheck="false" placeholder="click Export, or paste rules JSON here"></textarea>
+        <div class="bar">
+          <button class="ghost" id="exportBtn">Export</button>
+          <button class="ghost" id="importBtn">Import</button>
+          <button class="danger" id="resetBtn">Reset board</button>
+          <span id="iostatus" class="msg"></span>
+        </div>
+      </div>
     </div>
-    <div class="hint">A trailing <code>/</code> and <code>#fragments</code> are ignored when matching, so <code>https://youtube.com</code> and <code>https://youtube.com/</code> are the same.</div>
   </section>
+
+  <div class="toast" id="toast">saved</div>
 
   <script src="defaults.js"></script>
+  <script src="rules.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

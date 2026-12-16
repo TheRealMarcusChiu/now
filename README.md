@@ -22,7 +22,11 @@ node server/server.mjs        # → http://127.0.0.1:8787
   `data/events.js` to start fresh (the server recreates them).
 - **Chrome extension** — chrome://extensions → Developer mode → *Load unpacked* →
   the `extension/` folder. It logs active-tab time per site and real YouTube
-  watch-seconds. Endpoint configurable in its options page.
+  watch-seconds. **Nothing is logged until you allow it**: the options page is a
+  drag-and-drop rules board (Allowed / Ignored domain cards, wildcards like
+  `*.github.io`, and per-card path rules: contains / starts with / exact / `*`,
+  first match wins). The toolbar popup shows why the current page is or isn't
+  logged and can allow/ignore its domain or path. Endpoint is set there too.
 - **iPhone app** — see `ios/README.md`. Map + duration of everywhere you've been,
   recency-weighted heatmap, camera sharing with auto date + description.
 

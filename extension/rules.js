@@ -129,8 +129,8 @@ function ltDefaultRules() {
   };
 }
 
-// v1 (blocklist: excluded patterns + excludedUrls) → v2. Everything that was
-// blocked stays blocked; exact URLs become 'exact' path rules on their domain's
+// v1 (ignore list: excluded patterns + excludedUrls) → v2. Everything that was
+// ignored stays ignored; exact URLs become 'exact' path rules on their domain's
 // card. The default flips to ignore — nothing logs until a site is allowed.
 function ltMigrateV1(excluded, excludedUrls) {
   const rules = { version: LT_RULES_VERSION, unlisted: 'ignore', domains: [] };

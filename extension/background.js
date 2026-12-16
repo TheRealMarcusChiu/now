@@ -35,7 +35,7 @@ async function setCurrent(cur) {
 }
 
 // Rules live in chrome.storage.local "rules" (see rules.js). First run seeds the
-// defaults; an install that still has the old v1 blocklist is migrated once.
+// defaults; an install that still has the old v1 ignore list is migrated once.
 async function ensureRules() {
   const cur = await chrome.storage.local.get(['rules', 'excluded', 'excludedUrls']);
   if (cur.rules) return;

@@ -330,7 +330,7 @@ async function doFlush() {
 // "Log this page now" (popup button / Alt+Shift+L): logs the page immediately
 // (even if paused or currently ignored — you asked for it; no duration, it's a
 // marker, not a visit) AND, if the rules don't already log it, adds an
-// "is exactly <path> → log" rule so it's logged from now on. The rule goes on
+// "is exactly <path?query> → log" rule (e.g. /watch?v=abc) so it's logged from now on. The rule goes on
 // the card that currently decides the page (like the popup's "Log path"), or a
 // new card for the domain if none matches.
 // caller must hold the serial() lock → { pattern, value } or null if no change
@@ -338,8 +338,7 @@ async function allowPageRule(url) {
   const rules = await getRules();
   const d = ltDecide(rules, url);
   if (d.log) return null; // already logged by the rules
-  let value = new URL(url).pathname;
-  if (value.length > 1) value = value.replace(/\/+$/, '');
+  const value = ltPagePath(url); // path + identifying query, e.g. /watch?v=abc
   let card = d.card && rules.domains.find(c => c.id === d.card.id);
   if (!card) {
     card = { id: ltId(), pattern: ltDomainOf(url), action: rules.unlisted, paths: [] };
@@ -359,7 +358,7 @@ async function logNow(tab) {
     type: 'web',
     domain: domainOf(tab.url),
     title: (tab.title || '').slice(0, 200),
-    url: ltCleanUrl(tab.url),
+    url: ltPageUrl(tab.url), // explicit log: keep the identifying query (?v=…), drop tracking params
     source: 'chrome-manual',
   };
   let rule = null;

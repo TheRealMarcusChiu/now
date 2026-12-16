@@ -61,9 +61,19 @@ function ltPathMatches(rule, url) {
     case 'contains': return target.includes(v);
     case 'prefix': return target.startsWith(v.startsWith('/') ? v : '/' + v);
     case 'exact': {
-      // compare against the path (and query, if the rule has one), trailing slash ignored
+      // same path (trailing slash ignored); if the rule has a query, each of its
+      // params must be present with that value — extras like &t=30s are fine,
+      // so "/watch?v=abc" matches "/watch?v=abc&t=30s" but not "/watch?v=xyz"
       const want = v.startsWith('/') ? v : '/' + v;
-      return v.includes('?') ? target === want : ltTrimSlash(pathOnly) === ltTrimSlash(want);
+      const qi = want.indexOf('?');
+      const wantPath = qi < 0 ? want : want.slice(0, qi);
+      if (ltTrimSlash(pathOnly) !== ltTrimSlash(wantPath)) return false;
+      if (qi < 0) return true;
+      const have = new URLSearchParams(target.split('?')[1] || '');
+      for (const [k, val] of new URLSearchParams(want.slice(qi + 1))) {
+        if (have.get(k) !== val) return false;
+      }
+      return true;
     }
     case 'glob': {
       const g = v.startsWith('/') || v.startsWith('*') ? v : '/' + v;
@@ -72,6 +82,38 @@ function ltPathMatches(rule, url) {
     }
     default: return false;
   }
+}
+
+// ---- "this page" identity (used by Log this page now) ----
+// Query params that never identify a page — dropped from manual logs and rules.
+const LT_TRACKING_PARAM = /^(utm_.*|fbclid|gclid|dclid|gbraid|wbraid|msclkid|mc_[ce]id|igshid|si|feature|ref|ref_src|ref_url|_hsenc|_hsmi|spm|yclid)$/i;
+// Hosts where only these params identify the page (YouTube: the video, not &t= or &list=).
+const LT_IDENTITY_PARAMS = { 'youtube.com': ['v'], 'm.youtube.com': ['v'] };
+
+function ltPageQuery(url) {
+  try {
+    const u = new URL(url);
+    const only = LT_IDENTITY_PARAMS[u.hostname.replace(/^www\./, '').toLowerCase()];
+    const out = new URLSearchParams();
+    for (const [k, v] of u.searchParams) {
+      if (only ? only.includes(k) : !LT_TRACKING_PARAM.test(k)) out.append(k, v);
+    }
+    const qs = out.toString();
+    return qs ? '?' + qs : '';
+  } catch { return ''; }
+}
+// full page URL minus fragment and tracking params, e.g. https://www.youtube.com/watch?v=abc
+function ltPageUrl(url) {
+  try { const u = new URL(url); return (u.origin + u.pathname + ltPageQuery(url)).slice(0, 1000); }
+  catch { return (url || '').split('#')[0].slice(0, 1000); }
+}
+// path + identifying query for an "is exactly" rule, e.g. /watch?v=abc
+function ltPagePath(url) {
+  try {
+    let p = new URL(url).pathname;
+    if (p.length > 1) p = p.replace(/\/+$/, '');
+    return p + ltPageQuery(url);
+  } catch { return '/'; }
 }
 
 function ltDomainOf(url) {
@@ -185,7 +227,7 @@ function ltSanitizeRules(r) {
 
 if (typeof globalThis !== 'undefined') {
   Object.assign(globalThis, {
-    LT_MATCH_TYPES, LT_WATCH_ONLY_HOSTS, ltIsWatchOnly, ltId, ltNormPattern, ltDomainOf, ltPathTarget, ltPathMatches,
+    LT_MATCH_TYPES, LT_WATCH_ONLY_HOSTS, ltPageQuery, ltPageUrl, ltPagePath, ltIsWatchOnly, ltId, ltNormPattern, ltDomainOf, ltPathTarget, ltPathMatches,
     ltDecide, ltDefaultRules, ltMigrateV1, ltSanitizeRules,
   });
 }

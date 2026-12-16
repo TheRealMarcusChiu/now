@@ -89,6 +89,19 @@ $('pausetoggle').addEventListener('change', async () => {
 
 $('options').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
+let tabTitle = '';
+$('lognow').addEventListener('click', async () => {
+  const btn = $('lognow'), st = $('lognowstatus');
+  btn.disabled = true;
+  st.className = 'dim'; st.textContent = 'sending…';
+  const r = await chrome.runtime.sendMessage({ kind: 'log-now', tab: { url, title: tabTitle } }).catch(() => null);
+  if (!r || !r.ok) { st.className = 'off'; st.textContent = 'could not log: ' + ((r && r.error) || 'extension error'); btn.disabled = false; return; }
+  st.className = r.sent ? 'on' : 'dim';
+  st.textContent = (r.sent ? 'logged ✓' : 'queued: server unreachable, will retry')
+    + (r.rule ? ` · rule added: ${r.rule.pattern} “${r.rule.value}” → log` : '');
+  setTimeout(() => { btn.disabled = false; }, 1200);
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.rules) { rules = ltSanitizeRules(changes.rules.newValue); render(); }
@@ -100,7 +113,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   const u = tab && tab.url;
   if (u && /^https?:/.test(u)) {
     url = u;
+    tabTitle = tab.title || '';
     domain = ltDomainOf(u);
+    $('lognow').disabled = false;
     $('domain').textContent = domain;
     $('domain').className = '';
     $('controls').style.display = 'flex';

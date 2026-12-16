@@ -36,6 +36,11 @@
   .knob { position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; background: #8c8170; border-radius: 50%; transition: left 0.15s, background 0.15s; }
   .switch input:checked + .knobbg { background: #d8a942; }
   .switch input:checked + .knobbg .knob { left: 20px; background: #0f0c09; }
+  .lognow { width: 100%; background: #d8a942; color: #0f0c09; border: none; border-radius: 8px; font: inherit; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; padding: 12px; cursor: pointer; }
+  .lognow:hover { background: #e6bb58; }
+  .lognow:disabled { opacity: 0.4; cursor: default; }
+  .lognow kbd { font: inherit; font-size: 9.5px; letter-spacing: 0.06em; opacity: 0.65; margin-left: 6px; }
+  #lognowstatus { font-size: 10.5px; text-align: center; margin-top: -4px; min-height: 0; }
   .manage { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: #14110b; border: 1px solid #2a2218; border-radius: 8px; color: #ece1cf; font-size: 13px; padding: 14px 15px; cursor: pointer; font-family: inherit; text-align: left; transition: border-color 0.15s; }
   .manage:hover { border-color: #d8a942; }
   .manage .msub { font-size: 10px; letter-spacing: 0.06em; color: #8c8170; margin-top: 3px; }
@@ -45,6 +50,9 @@
 <body>
   <div class="wrap">
     <h1>Life Tracker</h1>
+
+    <button type="button" class="lognow" id="lognow" disabled>Log this page now<kbd>Alt+Shift+L</kbd></button>
+    <div id="lognowstatus"></div>
 
     <div class="card">
       <div class="label">This page</div>

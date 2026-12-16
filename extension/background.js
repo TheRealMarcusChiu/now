@@ -101,18 +101,23 @@ let qidSeq = 0;
 function newQid() { return Date.now().toString(36) + '-' + (qidSeq++).toString(36) + '-' + Math.random().toString(36).slice(2, 6); }
 
 // caller must hold the serial() lock
+// returns the _qids it assigned
 async function queue(events) {
-  if (!events.length) return;
+  if (!events.length) return [];
   const { q = [] } = await chrome.storage.local.get('q');
   let next = q;
+  const ids = [];
   for (const ev of events) {
     if (ev.type === 'revision') {
       // compact: an unsent revision to the same log is superseded by this one
       next = next.filter(x => !(x.type === 'revision' && x.target === ev.target));
     }
-    next = next.concat([{ ...ev, _qid: newQid() }]);
+    const _qid = newQid();
+    ids.push(_qid);
+    next = next.concat([{ ...ev, _qid }]);
   }
   await chrome.storage.local.set({ q: next.slice(-2000) });
+  return ids;
 }
 
 // caller must hold the serial() lock
@@ -287,18 +292,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     serial(() => handleYtWatch(msg)).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
     return true;
   }
+  if (msg && msg.kind === 'log-now') {
+    logNow(msg.tab).then(sendResponse).catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
 });
 
 // periodic flush to the server (already-queued events still send while paused).
 // The POST runs outside the lock so tracking isn't blocked on the network; on
 // success only the items that were actually sent are removed from the queue.
-let flushing = false;
-async function flush() {
-  if (flushing) return;
-  flushing = true;
+let flushing = null; // the in-flight flush, if any
+function flush() {
+  if (!flushing) flushing = doFlush().finally(() => { flushing = null; });
+  return flushing;
+}
+async function doFlush() {
   try {
     const { q = [], endpoint = DEFAULT_ENDPOINT } = await chrome.storage.local.get(['q', 'endpoint']);
-    if (!q.length) return;
+    if (!q.length) return true;
     const sentIds = new Set(q.map(e => e._qid));
     const body = q.map(({ _qid, ...ev }) => ev);
     const res = await fetch(endpoint.trim().replace(/\/+$/, '') + '/log', {
@@ -307,14 +318,73 @@ async function flush() {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(FLUSH_TIMEOUT_MS),
     });
-    if (!res.ok) return; // keep queue on failure — nothing is lost
+    if (!res.ok) return false; // keep queue on failure — nothing is lost
     await serial(async () => {
       const { q: now = [] } = await chrome.storage.local.get('q');
       await chrome.storage.local.set({ q: now.filter(e => !sentIds.has(e._qid)) });
     });
-  } catch { /* server offline / timeout; retry next alarm */ }
-  finally { flushing = false; }
+    return true;
+  } catch { return false; /* server offline / timeout; retry next alarm */ }
 }
+
+// "Log this page now" (popup button / Alt+Shift+L): logs the page immediately
+// (even if paused or currently ignored — you asked for it; no duration, it's a
+// marker, not a visit) AND, if the rules don't already log it, adds an
+// "is exactly <path> → log" rule so it's logged from now on. The rule goes on
+// the card that currently decides the page (like the popup's "Log path"), or a
+// new card for the domain if none matches.
+// caller must hold the serial() lock → { pattern, value } or null if no change
+async function allowPageRule(url) {
+  const rules = await getRules();
+  const d = ltDecide(rules, url);
+  if (d.log) return null; // already logged by the rules
+  let value = new URL(url).pathname;
+  if (value.length > 1) value = value.replace(/\/+$/, '');
+  let card = d.card && rules.domains.find(c => c.id === d.card.id);
+  if (!card) {
+    card = { id: ltId(), pattern: ltDomainOf(url), action: rules.unlisted, paths: [] };
+    rules.domains.unshift(card);
+  }
+  card.paths = card.paths.filter(p => !(p.match === 'exact' && p.value.toLowerCase() === value.toLowerCase()));
+  card.paths.unshift({ id: ltId(), match: 'exact', value, action: 'allow' });
+  await chrome.storage.local.set({ rules });
+  return { pattern: card.pattern, value };
+}
+
+// → { ok, sent, rule } — sent=false means queued; it goes out with the next flush.
+async function logNow(tab) {
+  if (!tab || !trackable(tab.url)) return { ok: false, error: 'not a web page' };
+  const ev = {
+    ts: new Date().toISOString(),
+    type: 'web',
+    domain: domainOf(tab.url),
+    title: (tab.title || '').slice(0, 200),
+    url: ltCleanUrl(tab.url),
+    source: 'chrome-manual',
+  };
+  let rule = null;
+  const [id] = await serial(async () => {
+    rule = await allowPageRule(tab.url);
+    return queue([ev]);
+  });
+  if (flushing) await flushing; // an older batch is in flight without this event
+  await flush();
+  const { q = [] } = await chrome.storage.local.get('q');
+  return { ok: true, sent: !q.some(e => e._qid === id), rule };
+}
+
+async function flashBadge(text, color) {
+  chrome.action.setBadgeBackgroundColor({ color });
+  chrome.action.setBadgeText({ text });
+  await new Promise(r => setTimeout(r, 1500));
+  await updateBadge();
+}
+
+chrome.commands.onCommand.addListener(async (command) => {
+  if (command !== 'log-now') return;
+  const r = await logNow(await activeTab());
+  flashBadge(!r.ok ? '✗' : r.sent ? '✓' : '…', !r.ok ? '#e7b0a4' : r.sent ? '#8faa6e' : '#d8a942');
+});
 
 chrome.alarms.create('flush', { periodInMinutes: FLUSH_EVERY_MIN });
 chrome.alarms.onAlarm.addListener((alarm) => {

@@ -356,19 +356,14 @@ function endpointValue() { return $('endpoint').value.trim().replace(/\/+$/, '')
 $('test').addEventListener('click', async () => {
   flash($('teststatus'), 'testing…', 'dim');
   try {
-    // POST [] is a no-op on the server but goes through the token check
-    const res = await fetch(endpointValue() + '/log', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Log-Token': $('token').value.trim() },
-      body: '[]',
-    });
-    flash($('teststatus'), res.ok ? 'connected ✓' : res.status === 401 ? 'wrong or missing token ✗' : 'HTTP ' + res.status + ' ✗', res.ok ? 'ok' : 'bad');
+    const res = await fetch(endpointValue() + '/log', { method: 'OPTIONS' });
+    flash($('teststatus'), res.ok ? 'connected ✓' : 'HTTP ' + res.status + ' ✗', res.ok ? 'ok' : 'bad');
   } catch {
     flash($('teststatus'), 'unreachable ✗ (is node server/server.mjs running?)', 'bad');
   }
 });
 $('saveEndpoint').addEventListener('click', async () => {
-  await chrome.storage.local.set({ endpoint: endpointValue(), token: $('token').value.trim() });
+  await chrome.storage.local.set({ endpoint: endpointValue() });
   flash($('teststatus'), 'saved ✓', 'ok');
 });
 
@@ -422,7 +417,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 (async () => {
-  const s = await chrome.storage.local.get(['rules', 'seen', 'paused', 'endpoint', 'token', 'excluded', 'excludedUrls']);
+  const s = await chrome.storage.local.get(['rules', 'seen', 'paused', 'endpoint', 'excluded', 'excludedUrls']);
   // the service worker migrates on install/update; cover the case where this
   // page opens first
   if (!s.rules) {
@@ -435,6 +430,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
   seen = s.seen || {};
   $('paused').checked = !!s.paused;
   $('endpoint').value = s.endpoint || 'https://git.now.lan';
-  $('token').value = s.token || '';
   render();
 })();

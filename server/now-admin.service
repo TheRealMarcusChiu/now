@@ -26,9 +26,6 @@ WorkingDirectory=/root/now
 ExecStart=/root/.nvm/versions/node/v24.16.0/bin/node /root/now/server/server.mjs
 
 # --- config ---
-# Secrets go in /root/now/.env (git-ignored, read by server.mjs), e.g.
-#   LOG_TOKEN=<openssl rand -hex 24>
-# NEVER put the token in this file — it is committed to a public repo.
 Environment=PORT=9007
 Environment=GIT_DEBOUNCE_SECS=30
 # Uncomment to disable auto commit+push:

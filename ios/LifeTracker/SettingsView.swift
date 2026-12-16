@@ -4,7 +4,6 @@ struct SettingsView: View {
     @EnvironmentObject var api: API
     @EnvironmentObject var location: LocationTracker
     @State private var endpoint: String = API.shared.endpoint
-    @State private var token: String = API.shared.token
     @State private var testMessage: String?
     @State private var testOK = false
 
@@ -17,13 +16,9 @@ struct SettingsView: View {
                         .autocapitalization(.none)
                         .keyboardType(.URL)
                         .onSubmit { api.endpoint = endpoint }
-                    SecureField("token (LOG_TOKEN)", text: $token)
-                        .font(Theme.mono(14))
-                        .autocapitalization(.none)
-                        .onSubmit { api.token = token }
                     Button("Test connection") {
                         testMessage = "testing…"
-                        api.testConnection(endpoint: endpoint, token: token) { ok, msg in
+                        api.testConnection(endpoint: endpoint) { ok, msg in
                             testOK = ok
                             testMessage = msg
                         }
@@ -35,13 +30,12 @@ struct SettingsView: View {
                     }
                     Button("Save & retry queue") {
                         api.endpoint = endpoint
-                        api.token = token
                         api.flush()
                     }.foregroundStyle(Theme.gold)
                 } header: {
                     Text("SERVER ENDPOINT").font(Theme.mono(10)).kerning(1.5)
                 } footer: {
-                    Text("The Node server from your repo (node server/server.mjs). Use your machine's LAN IP or a Tailscale address so the phone can reach it. The token must match LOG_TOKEN in the server's .env.")
+                    Text("The Node server from your repo (node server/server.mjs). Use your machine's LAN IP or a Tailscale address so the phone can reach it.")
                 }
 
                 Section {

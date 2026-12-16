@@ -297,13 +297,13 @@ async function flush() {
   if (flushing) return;
   flushing = true;
   try {
-    const { q = [], endpoint = DEFAULT_ENDPOINT, token = '' } = await chrome.storage.local.get(['q', 'endpoint', 'token']);
+    const { q = [], endpoint = DEFAULT_ENDPOINT } = await chrome.storage.local.get(['q', 'endpoint']);
     if (!q.length) return;
     const sentIds = new Set(q.map(e => e._qid));
     const body = q.map(({ _qid, ...ev }) => ev);
     const res = await fetch(endpoint.trim().replace(/\/+$/, '') + '/log', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Log-Token': token } : {}) },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(FLUSH_TIMEOUT_MS),
     });

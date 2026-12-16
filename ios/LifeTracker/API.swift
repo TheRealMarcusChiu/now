@@ -8,8 +8,6 @@ final class API: ObservableObject {
     static let shared = API()
 
     @AppStorage_Compat("endpoint") var endpoint: String = "https://git.now.lan"
-    /// Must match LOG_TOKEN in the server's .env; sent as X-Log-Token on every POST.
-    @AppStorage_Compat("token") var token: String = ""
     @Published var pendingCount: Int = 0
     @Published var lastError: String?
 
@@ -76,26 +74,20 @@ final class API: ObservableObject {
         }
     }
 
-    /// Verify endpoint + token (POST [] to /log — a no-op on the server that
-    /// still goes through the token check). Pass candidates to test before saving.
-    func testConnection(endpoint candidate: String? = nil, token candidateToken: String? = nil,
-                        completion: @escaping (Bool, String) -> Void) {
+    /// Verify an endpoint is reachable (OPTIONS /log — cheap, no data written).
+    /// Pass a candidate endpoint to test it before saving; nil tests the stored one.
+    func testConnection(endpoint candidate: String? = nil, completion: @escaping (Bool, String) -> Void) {
         let base = (candidate ?? endpoint).trimmingCharacters(in: .whitespaces)
         guard let url = URL(string: base + "/log") else {
             completion(false, "invalid URL ✗"); return
         }
         var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let t = (candidateToken ?? token).trimmingCharacters(in: .whitespaces)
-        if !t.isEmpty { req.setValue(t, forHTTPHeaderField: "X-Log-Token") }
-        req.httpBody = Data("[]".utf8)
+        req.httpMethod = "OPTIONS"
         req.timeoutInterval = 6
         URLSession.shared.dataTask(with: req) { _, resp, err in
             DispatchQueue.main.async {
                 if err != nil { completion(false, "unreachable ✗"); return }
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                if code == 401 { completion(false, "wrong or missing token ✗"); return }
                 completion((200..<300).contains(code), (200..<300).contains(code) ? "connected ✓" : "HTTP \(code) ✗")
             }
         }.resume()
@@ -107,15 +99,10 @@ final class API: ObservableObject {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let t = token.trimmingCharacters(in: .whitespaces)
-        if !t.isEmpty { req.setValue(t, forHTTPHeaderField: "X-Log-Token") }
         req.httpBody = data
         URLSession.shared.dataTask(with: req) { _, resp, err in
             let ok = (resp as? HTTPURLResponse)?.statusCode == 200 && err == nil
-            let code = (resp as? HTTPURLResponse)?.statusCode
-            DispatchQueue.main.async {
-                self.lastError = ok ? nil : (err?.localizedDescription ?? (code == 401 ? "wrong or missing token" : "server error"))
-            }
+            DispatchQueue.main.async { self.lastError = ok ? nil : (err?.localizedDescription ?? "server error") }
             completion(ok)
         }.resume()
     }

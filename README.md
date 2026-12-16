@@ -30,21 +30,6 @@ node server/server.mjs        # → http://127.0.0.1:8787
 - **iPhone app** — see `ios/README.md`. Map + duration of everywhere you've been,
   recency-weighted heatmap, camera sharing with auto date + description.
 
-## Securing the server
-
-The server only accepts writes that carry the shared secret. Create a
-git-ignored `.env` at the repo root (never commit it; this repo is public):
-
-```bash
-echo "LOG_TOKEN=$(openssl rand -hex 24)" >> .env   # then restart the server
-```
-
-Paste the same token into the extension's options page, the website's ⚙ server
-settings (admin mode), and the iPhone app's Settings. Every POST sends it as
-`X-Log-Token`; without `LOG_TOKEN` set the server stays open and warns at startup.
-Over GET, the server serves only `index.html`, `support.js`, `favicon.ico`,
-`data/` and `media/`, never `.git`, `.env` or source.
-
 ## Deploy to GitHub Pages
 
 The site is fully static — `index.html` + `support.js` + `data/` + `media/`.
@@ -86,7 +71,7 @@ Anything can append:
 
 ```bash
 curl -X POST http://127.0.0.1:8787/log -H 'Content-Type: application/json' \
-  -H "X-Log-Token: $LOG_TOKEN" -d '{"type":"note","title":"Started reading Anathem"}'
+  -d '{"type":"note","title":"Started reading Anathem"}'
 ```
 
 ## Other things worth auto-tracking (easy to add — same POST)

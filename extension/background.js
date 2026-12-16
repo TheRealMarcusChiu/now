@@ -176,6 +176,7 @@ async function startSession(tab) {
     if (!d.card) await recordSeen(domain, tab.url); // uncovered site → suggestion in options
     return;
   }
+  if (d.watchOnly) return; // YouTube: logged only as watch time by content-youtube.js
   await setCurrent({ url: tab.url, domain, title: tab.title, start: now });
 }
 

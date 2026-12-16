@@ -341,7 +341,7 @@ function renderTest() {
   const d = ltDecide(rules, u);
   v.className = 'verdict ' + (d.log ? 'on' : 'off');
   $('testText').className = '';
-  $('testText').replaceChildren(h('b', { text: d.log ? 'Logged' : 'Not logged' }), ' · ' + d.reason);
+  $('testText').replaceChildren(h('b', { text: !d.log ? 'Not logged' : d.watchOnly ? 'Watch time only' : 'Logged' }), ' · ' + d.reason);
 }
 $('testUrl').addEventListener('input', renderTest);
 

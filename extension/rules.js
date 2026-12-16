@@ -78,8 +78,24 @@ function ltDomainOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { return null; }
 }
 
-// → { log, reason, card, path }   (card/path are the deciding rules, if any)
+// YouTube is counted only as video watch time (content-youtube.js → 'youtube'
+// events), never as a 'web' site visit, so the same minutes aren't logged twice.
+const LT_WATCH_ONLY_HOSTS = ['youtube.com', 'm.youtube.com', 'youtu.be'];
+function ltIsWatchOnly(url) {
+  return LT_WATCH_ONLY_HOSTS.includes(ltDomainOf(url));
+}
+
+// → { log, reason, card, path, watchOnly }   (card/path are the deciding rules, if any)
+// log = the rules allow this URL. watchOnly = it is still never logged as a site
+// visit; on YouTube, `log` only gates the video watch events.
 function ltDecide(rules, url) {
+  const d = ltDecideRules(rules, url);
+  d.watchOnly = ltIsWatchOnly(url);
+  if (d.watchOnly && d.log) d.reason += ' · YouTube counts only video watch time';
+  return d;
+}
+
+function ltDecideRules(rules, url) {
   const domain = ltDomainOf(url);
   if (!domain) return { log: false, reason: 'not a web page', card: null, path: null };
   const r = rules || ltDefaultRules();
@@ -169,7 +185,7 @@ function ltSanitizeRules(r) {
 
 if (typeof globalThis !== 'undefined') {
   Object.assign(globalThis, {
-    LT_MATCH_TYPES, ltId, ltNormPattern, ltDomainOf, ltPathTarget, ltPathMatches,
+    LT_MATCH_TYPES, LT_WATCH_ONLY_HOSTS, ltIsWatchOnly, ltId, ltNormPattern, ltDomainOf, ltPathTarget, ltPathMatches,
     ltDecide, ltDefaultRules, ltMigrateV1, ltSanitizeRules,
   });
 }

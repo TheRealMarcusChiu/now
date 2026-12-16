@@ -31,7 +31,7 @@ function render() {
   const d = ltDecide(rules, url);
   const v = $('verdict');
   v.className = 'verdict ' + (d.log ? 'on' : 'off');
-  $('vhead').textContent = d.log ? 'Logging this page' : 'Not logged';
+  $('vhead').textContent = !d.log ? 'Not logged' : d.watchOnly ? 'Videos logged as watches' : 'Logging this page';
   $('vwhy').textContent = d.reason;
 
   // domain segment reflects the exact-domain card if there is one, else the deciding card

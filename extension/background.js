@@ -1,14 +1,14 @@
 // Life Tracker — MV3 service worker.
 // Tracks the active tab: when you switch tabs/windows or go idle, the finished
 // session (domain, title, url, seconds) is queued and flushed to the server.
-// The toolbar popup pauses/resumes tracking and excludes individual domains
-// (badge ❚❚ = paused).
+// Only sites a rule allows are logged (rules.js; edited in the popup and the
+// options page's drag-and-drop board). Badge ❚❚ = paused.
 //
 // MV3 kills idle service workers, so NOTHING lives only in memory: the in-progress
 // session is kept in chrome.storage.session, the queue + merge state in
 // chrome.storage.local. Every read-modify-write runs through serial() so two
 // events firing together can't overwrite each other's changes.
-importScripts('defaults.js'); // LT_DEFAULT_EXCLUDED(_URLS), ltMatchesPattern, ltCleanUrl
+importScripts('defaults.js', 'rules.js'); // ltMatchesPattern, ltCleanUrl, ltDecide, …
 
 const DEFAULT_ENDPOINT = 'https://git.now.lan';
 const MIN_SECONDS = 5;      // ignore blips shorter than this
@@ -34,12 +34,41 @@ async function setCurrent(cur) {
   else await chrome.storage.session.remove('current');
 }
 
-async function seedDefaults() {
-  const cur = await chrome.storage.local.get(['excluded', 'excludedUrls']);
-  const patch = {};
-  if (cur.excluded === undefined) patch.excluded = LT_DEFAULT_EXCLUDED;
-  if (cur.excludedUrls === undefined) patch.excludedUrls = LT_DEFAULT_EXCLUDED_URLS;
-  if (Object.keys(patch).length) await chrome.storage.local.set(patch);
+// Rules live in chrome.storage.local "rules" (see rules.js). First run seeds the
+// defaults; an install that still has the old v1 blocklist is migrated once.
+async function ensureRules() {
+  const cur = await chrome.storage.local.get(['rules', 'excluded', 'excludedUrls']);
+  if (cur.rules) return;
+  const rules = (cur.excluded !== undefined || cur.excludedUrls !== undefined)
+    ? ltMigrateV1(cur.excluded, cur.excludedUrls)
+    : ltDefaultRules();
+  await chrome.storage.local.set({ rules });
+  await chrome.storage.local.remove(['excluded', 'excludedUrls']);
+}
+
+async function getRules() {
+  const { rules } = await chrome.storage.local.get('rules');
+  return ltSanitizeRules(rules);
+}
+
+// Sites you visit that no rule covers are remembered LOCALLY (never sent to the
+// server) so the options page can offer them as cards to drag into Allowed.
+const SEEN_MAX = 150;
+const SEEN_REVISIT_MS = 30 * 60 * 1000;
+async function recordSeen(domain, url) {
+  const { seen = {} } = await chrome.storage.local.get('seen');
+  const e = seen[domain] || { n: 0, last: 0, url: null };
+  const now = Date.now();
+  // a re-check of the same page (tab refocus, rule edit) isn't a new visit
+  const page = ltCleanUrl(url);
+  if (page !== e.url || now - e.last > SEEN_REVISIT_MS) e.n += 1;
+  e.last = now; e.url = page;
+  seen[domain] = e;
+  const keys = Object.keys(seen);
+  if (keys.length > SEEN_MAX) {
+    keys.sort((a, b) => seen[a].last - seen[b].last).slice(0, keys.length - SEEN_MAX).forEach(k => delete seen[k]);
+  }
+  await chrome.storage.local.set({ seen });
 }
 
 function domainOf(url) {
@@ -55,22 +84,6 @@ async function isPaused() {
   return paused;
 }
 
-async function isExcluded(domain) {
-  const { excluded = [] } = await chrome.storage.local.get('excluded');
-  return excluded.some(p => ltMatchesPattern(domain, p));
-}
-
-// exact-URL exclusions: more specific than a domain — ignore ONE url, not the
-// whole site (e.g. https://www.youtube.com/ but still log individual videos).
-function normUrl(url) {
-  return (url || '').split('#')[0].replace(/\/+$/, '').toLowerCase();
-}
-
-async function isExcludedUrl(url) {
-  const { excludedUrls = [] } = await chrome.storage.local.get('excludedUrls');
-  const n = normUrl(url);
-  return excludedUrls.some(u => normUrl(u) === n);
-}
 
 async function updateBadge() {
   const paused = await isPaused();
@@ -158,8 +171,11 @@ async function startSession(tab) {
   if (!tab || !trackable(tab.url)) return;
   if (await isPaused()) return; // paused: finish old sessions, never start new ones
   const domain = domainOf(tab.url);
-  if (await isExcluded(domain)) return; // domain opted out via popup
-  if (await isExcludedUrl(tab.url)) return; // this exact URL opted out
+  const d = ltDecide(await getRules(), tab.url);
+  if (!d.log) {
+    if (!d.card) await recordSeen(domain, tab.url); // uncovered site → suggestion in options
+    return;
+  }
   await setCurrent({ url: tab.url, domain, title: tab.title, start: now });
 }
 
@@ -176,7 +192,7 @@ function finishSession() {
   return serial(() => endSession(Date.now()));
 }
 
-// drop the in-progress session without logging it (site/URL just got excluded)
+// drop the in-progress session without logging it (its site/path just got ignored)
 function discardIf(pred) {
   return serial(async () => {
     const cur = await getCurrent();
@@ -193,13 +209,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
     else refreshActive();
     updateBadge();
   }
-  if (changes.excluded) {
-    const list = changes.excluded.newValue || [];
-    discardIf(cur => list.some(p => ltMatchesPattern(cur.domain, p)));
-  }
-  if (changes.excludedUrls) {
-    const list = changes.excludedUrls.newValue || [];
-    discardIf(cur => list.some(u => normUrl(u) === normUrl(cur.url)));
+  if (changes.rules) {
+    const rules = ltSanitizeRules(changes.rules.newValue);
+    discardIf(cur => !ltDecide(rules, cur.url).log);
   }
 });
 
@@ -232,9 +244,8 @@ chrome.idle.onStateChanged.addListener((state) => {
 // caller must hold the serial() lock
 async function handleYtWatch(msg) {
   if (await isPaused()) return;
-  if (await isExcluded('youtube.com')) return;
   const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(msg.videoId);
-  if (await isExcludedUrl(url)) return;
+  if (!ltDecide(await getRules(), url).log) return;
   const now = Date.now();
   const secs = Math.round(msg.secs);
   const key = msg.key || (msg.videoId + '|' + msg.start);
@@ -309,9 +320,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'flush') flush();
 });
 
-chrome.runtime.onStartup.addListener(() => { refreshActive(); updateBadge(); });
+chrome.runtime.onStartup.addListener(async () => { await serial(ensureRules); refreshActive(); updateBadge(); });
 chrome.runtime.onInstalled.addListener(async () => {
-  await seedDefaults();
+  await serial(ensureRules);
   // items queued by the old version have no _qid; give them one so flush can track them
   await serial(async () => {
     const { q = [] } = await chrome.storage.local.get('q');

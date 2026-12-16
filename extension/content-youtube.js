@@ -19,7 +19,8 @@
   }
 
   function send(final) {
-    if (!watch || watch.secs < 5) { if (final) watch = null; return; }
+    // the background applies the user's minimum; just skip sub-second noise here
+    if (!watch || watch.secs < 1) { if (final) watch = null; return; }
     // only emit when playback grew enough since last report (or at teardown)
     if (!final && watch.secs - watch.sent < REPORT_EVERY) return;
     watch.sent = watch.secs;

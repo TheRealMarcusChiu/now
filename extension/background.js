@@ -11,7 +11,14 @@
 importScripts('defaults.js', 'rules.js'); // ltMatchesPattern, ltCleanUrl, ltDecide, …
 
 const DEFAULT_ENDPOINT = 'https://git.now.lan';
-const MIN_SECONDS = 5;      // ignore blips shorter than this
+const DEFAULT_MIN_SECONDS = 5; // ignore blips shorter than this (options: "Minimum time on page")
+const MAX_MIN_SECONDS = 3600;
+
+async function getMinSeconds() {
+  const { minSeconds } = await chrome.storage.local.get('minSeconds');
+  const n = Math.round(Number(minSeconds));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, MAX_MIN_SECONDS) : DEFAULT_MIN_SECONDS;
+}
 const FLUSH_EVERY_MIN = 0.5;
 const FLUSH_TIMEOUT_MS = 15000;
 const MERGE_WINDOW_MS = 60 * 60 * 1000; // revisits within an hour merge into one log
@@ -126,7 +133,7 @@ async function endSession(now) {
   if (!s) return;
   await setCurrent(null);
   const secs = Math.round((now - s.start) / 1000);
-  if (secs < MIN_SECONDS) return;
+  if (secs < await getMinSeconds()) return;
   const endIso = new Date(now).toISOString();
   const title = (s.title || '').slice(0, 200);
   const url = ltCleanUrl(s.url); // no query strings/tokens in the public log
@@ -250,6 +257,7 @@ chrome.idle.onStateChanged.addListener((state) => {
 // caller must hold the serial() lock
 async function handleYtWatch(msg) {
   if (await isPaused()) return;
+  if (!(msg.secs >= await getMinSeconds())) return; // reports are cumulative; a later one may pass
   const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(msg.videoId);
   if (!ltDecide(await getRules(), url).log) return;
   const now = Date.now();
@@ -288,7 +296,7 @@ async function handleYtWatch(msg) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg && msg.kind === 'yt-watch' && msg.secs >= MIN_SECONDS) {
+  if (msg && msg.kind === 'yt-watch') {
     serial(() => handleYtWatch(msg)).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
     return true;
   }

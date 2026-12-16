@@ -333,6 +333,17 @@ $('unlistedSeg').addEventListener('click', (e) => {
 });
 $('paused').addEventListener('change', () => chrome.storage.local.set({ paused: $('paused').checked }));
 
+$('minSeconds').addEventListener('change', async () => {
+  const n = Math.round(Number($('minSeconds').value));
+  if (!Number.isFinite(n) || n < 1 || n > 3600) {
+    flash($('minStatus'), 'enter 1 to 3600', 'bad');
+    return;
+  }
+  $('minSeconds').value = n;
+  await chrome.storage.local.set({ minSeconds: n });
+  flash($('minStatus'), 'saved ✓', 'ok');
+});
+
 function renderTest() {
   let u = $('testUrl').value.trim();
   const v = $('testVerdict');
@@ -414,10 +425,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (changes.seen) { seen = changes.seen.newValue || {}; renderSeen(); }
   if (changes.paused) $('paused').checked = !!changes.paused.newValue;
+  if (changes.minSeconds && document.activeElement !== $('minSeconds')) $('minSeconds').value = changes.minSeconds.newValue || 5;
 });
 
 (async () => {
-  const s = await chrome.storage.local.get(['rules', 'seen', 'paused', 'endpoint', 'excluded', 'excludedUrls']);
+  const s = await chrome.storage.local.get(['rules', 'seen', 'paused', 'endpoint', 'minSeconds', 'excluded', 'excludedUrls']);
   // the service worker migrates on install/update; cover the case where this
   // page opens first
   if (!s.rules) {
@@ -429,6 +441,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   seen = s.seen || {};
   $('paused').checked = !!s.paused;
+  $('minSeconds').value = s.minSeconds || 5;
   $('endpoint').value = s.endpoint || 'https://git.now.lan';
   render();
 })();

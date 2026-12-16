@@ -363,6 +363,9 @@
       <label style="display: flex; flex-direction: column; gap: 7px; margin-top: 20px; font-size: 10.5px; letter-spacing: 0.18em; text-transform: uppercase; color: #8c8170;">Endpoint
         <input type="text" value="{{ endpointVal }}" onChange="{{ onEndpoint }}" placeholder="https://git.now.lan" style="width: 100%; background: #14110b; border: 1px solid #2a2218; border-radius: 6px; color: #ece1cf; font-size: 13px; padding: 10px 12px; outline: none; font-family: 'JetBrains Mono', monospace; transition: border-color 0.2s ease;" style-focus="border-color: #d8a942;">
       </label>
+      <label style="display: flex; flex-direction: column; gap: 7px; margin-top: 14px; font-size: 10.5px; letter-spacing: 0.18em; text-transform: uppercase; color: #8c8170;">Token
+        <input type="password" autocomplete="off" value="{{ tokenVal }}" onChange="{{ onToken }}" placeholder="LOG_TOKEN from the server's .env" style="width: 100%; background: #14110b; border: 1px solid #2a2218; border-radius: 6px; color: #ece1cf; font-size: 13px; padding: 10px 12px; outline: none; font-family: 'JetBrains Mono', monospace; transition: border-color 0.2s ease;" style-focus="border-color: #d8a942;">
+      </label>
       <div style="margin-top: 14px; display: flex; align-items: center; gap: 12px;">
         <button type="button" onClick="{{ testEndpoint }}" style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; padding: 10px 16px; border-radius: 6px; cursor: pointer; background: transparent; border: 1px solid #3a2f1a; color: #d8a942;" style-hover="border-color: #d8a942; color: #ece1cf;">Test connection</button>
         <span style="{{ testStatusStyle }}">{{ testStatusText }}</span>
@@ -380,7 +383,7 @@
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;liveWindowMins&quot;: {&quot;editor&quot;: &quot;int&quot;, &quot;default&quot;: 15, &quot;min&quot;: 1, &quot;max&quot;: 120, &quot;tsType&quot;: &quot;number&quot;, &quot;section&quot;: &quot;Behavior&quot;, &quot;description&quot;: &quot;How recent the latest event must be to show the pulsing NOW state&quot;}, &quot;autoEmbedYouTube&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: false, &quot;tsType&quot;: &quot;boolean&quot;, &quot;section&quot;: &quot;Behavior&quot;, &quot;description&quot;: &quot;Embed YouTube players inline instead of click-to-play thumbnails&quot;}, &quot;showMap&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: true, &quot;tsType&quot;: &quot;boolean&quot;, &quot;section&quot;: &quot;Behavior&quot;, &quot;description&quot;: &quot;Show the Places map + heatmap section&quot;}}">
 class Component extends DCLogic {
-  state = { events: [], loaded: false, filter: 'all', search: '', sortDir: 'desc', filterOpen: false, sortOpen: false, nowTick: Date.now(), heatOn: true, placeRange: '31', placeStart: '', placeEnd: '', ytOpen: {}, activeDay: null, admin: false, editor: null, settingsOpen: false, endpoint: this.loadEndpoint(), testStatus: null, visibleDays: 21, replayOn: false, replayPlaying: false, replayIdx: 0, replaySpeed: '1', pendingDelete: null, deletingUid: null };
+  state = { events: [], loaded: false, filter: 'all', search: '', sortDir: 'desc', filterOpen: false, sortOpen: false, nowTick: Date.now(), heatOn: true, placeRange: '31', placeStart: '', placeEnd: '', ytOpen: {}, activeDay: null, admin: false, editor: null, settingsOpen: false, endpoint: this.loadEndpoint(), token: this.loadToken(), testStatus: null, visibleDays: 21, replayOn: false, replayPlaying: false, replayIdx: 0, replaySpeed: '1', pendingDelete: null, deletingUid: null };
 
   // Endpoint is stored per-site: several sites share git.marcuschiu.com's
   // localStorage, so namespace the key by pathname to avoid collisions.
@@ -392,6 +395,15 @@ class Component extends DCLogic {
   loadEndpoint() {
     if (typeof localStorage === 'undefined') return '';
     return localStorage.getItem(this.endpointKey()) || localStorage.getItem('lt-endpoint') || '';
+  }
+  // write token for the server's LOG_TOKEN check — kept only in this browser
+  tokenKey() { return this.endpointKey().replace('lt-endpoint:', 'lt-token:'); }
+  loadToken() {
+    try { return localStorage.getItem(this.tokenKey()) || ''; } catch (e) { return ''; }
+  }
+  authHeaders() {
+    const t = (this.state.token || '').trim();
+    return Object.assign({ 'Content-Type': 'application/json' }, t ? { 'X-Log-Token': t } : {});
   }
 
   // (re)process everything loaded so far: dedupe, apply revisions/deletions, sort
@@ -689,9 +701,9 @@ class Component extends DCLogic {
   postJson(path, body) {
     return fetch(this.apiBase() + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.authHeaders(),
       body: JSON.stringify(body),
-    }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    }).then(r => { if (!r.ok) throw new Error(r.status === 401 ? 'wrong or missing token (set it via the gear button)' : 'HTTP ' + r.status); return r.json(); });
   }
 
   tsToLocal(iso) {
@@ -1146,16 +1158,22 @@ class Component extends DCLogic {
       closeSettings: () => this.setState({ settingsOpen: false }),
       endpointVal: S.endpoint,
       onEndpoint: (e) => this.setState({ endpoint: e.target.value, testStatus: null }),
+      tokenVal: S.token,
+      onToken: (e) => this.setState({ token: e.target.value, testStatus: null }),
       testEndpoint: () => {
         this.setState({ testStatus: { msg: 'testing…', ok: null } });
-        fetch(this.apiBase() + '/log', { method: 'OPTIONS' })
-          .then(r => this.setState({ testStatus: r.ok ? { msg: 'connected ✓', ok: true } : { msg: 'HTTP ' + r.status + ' ✗', ok: false } }))
+        // POST [] is a no-op on the server but goes through the token check
+        fetch(this.apiBase() + '/log', { method: 'POST', headers: this.authHeaders(), body: '[]' })
+          .then(r => this.setState({ testStatus: r.ok ? { msg: 'connected ✓', ok: true } : { msg: r.status === 401 ? 'wrong or missing token ✗' : 'HTTP ' + r.status + ' ✗', ok: false } }))
           .catch(() => this.setState({ testStatus: { msg: 'unreachable ✗', ok: false } }));
       },
       testStatusText: ts ? ts.msg : '',
       testStatusStyle: 'font-size: 12px; letter-spacing: 0.08em; color: ' + (ts ? (ts.ok === true ? '#8faa6e' : ts.ok === false ? '#e7b0a4' : '#8c8170') : '#8c8170') + ';',
       saveEndpoint: () => {
-        try { localStorage.setItem(this.endpointKey(), (this.state.endpoint || '').trim()); } catch (e) { /* file:// private mode */ }
+        try {
+          localStorage.setItem(this.endpointKey(), (this.state.endpoint || '').trim());
+          localStorage.setItem(this.tokenKey(), (this.state.token || '').trim());
+        } catch (e) { /* file:// private mode */ }
         this.setState({ testStatus: { msg: 'saved ✓', ok: true } });
       },
     };

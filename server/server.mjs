@@ -16,11 +16,19 @@
 // commit, which fires ~10 min later. Disable with GIT_SYNC=off, tune with
 // GIT_BATCH_SECS=60. Requires the repo to have a remote + stored credentials
 // (test once with a manual `git push`).
+//
+// Auth: set LOG_TOKEN (in the environment, or in a git-ignored .env at the repo
+// root) and every POST must carry a matching `X-Log-Token` header. Never commit
+// the token — this repo is public. Generate one with: openssl rand -hex 24
+//
+// Static hosting serves ONLY index.html, support.js, favicon.ico, data/ and
+// media/ — never .git, .env, server/ or anything else in the repo.
 
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,7 +37,37 @@ const MEDIA = path.join(ROOT, 'media');
 const DAYS = path.join(DATA, 'days');
 const MANIFEST = path.join(DATA, 'manifest.json');
 const MANIFEST_JS = path.join(DATA, 'manifest.js');
+
+// optional .env at the repo root (git-ignored) — e.g. LOG_TOKEN=…
+try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env: fine */ }
+
 const PORT = process.env.PORT || 8787;
+const LOG_TOKEN = (process.env.LOG_TOKEN || '').trim();
+
+// constant-time compare so the token can't be guessed byte by byte
+function authorized(req) {
+  if (!LOG_TOKEN) return true; // not configured: open (a warning is printed at startup)
+  const got = Buffer.from(String(req.headers['x-log-token'] || ''));
+  const want = Buffer.from(LOG_TOKEN);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+// Only these are served over GET. Everything else in the repo (.git with its
+// remote URL/credentials, .env, server/, ios/, extension/) is never exposed.
+const PUBLIC_FILES = new Set(['index.html', 'support.js', 'favicon.ico']);
+const PUBLIC_DIRS = new Set(['data', 'media']);
+function publicFile(pathname) {
+  let rel = path.posix.normalize(decodeURIComponent(pathname)).replace(/^\/+/, '');
+  if (rel === '' || rel === '.') rel = 'index.html';
+  const parts = rel.split('/');
+  if (parts.some(p => p === '..' || p.startsWith('.'))) return null; // dotfiles / traversal
+  const ok = PUBLIC_FILES.has(rel) || (PUBLIC_DIRS.has(parts[0]) && parts.length > 1);
+  if (!ok) return null;
+  const file = path.join(ROOT, ...parts);
+  const back = path.relative(ROOT, file);
+  if (!back || back.startsWith('..') || path.isAbsolute(back)) return null;
+  return file;
+}
 
 fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(DAYS, { recursive: true });
@@ -133,7 +171,7 @@ const MIME = {
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Log-Token');
 }
 
 function readBody(req, limitMb = 50) {
@@ -158,6 +196,13 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
 
   try {
+    if (req.method === 'POST' && !authorized(req)) {
+      req.resume(); // drain the body
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ ok: false, error: 'unauthorized: missing or wrong X-Log-Token' }));
+    }
+
+    // (an empty array is a no-op — clients POST [] to check endpoint + token)
     if (req.method === 'POST' && url.pathname === '/log') {
       const body = JSON.parse((await readBody(req, 5)).toString('utf8') || '{}');
       const n = appendEvents(Array.isArray(body) ? body : [body]);
@@ -194,13 +239,10 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
-    // static site
+    // static site (allowlisted paths only)
     if (req.method === 'GET') {
-      let p = decodeURIComponent(url.pathname);
-      if (p === '/') p = '/index.html';
-      const file = path.join(ROOT, p);
-      if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
-      if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+      const file = publicFile(url.pathname);
+      if (file && fs.existsSync(file) && fs.statSync(file).isFile()) {
         res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
         return fs.createReadStream(file).pipe(res);
       }
@@ -220,4 +262,6 @@ server.listen(PORT, () => {
   console.log(`  POST /upload   media upload (iPhone app)`);
   console.log(`  GET  /events   raw JSONL`);
   console.log(`  git sync: ${GIT_SYNC ? `on (batched every ${GIT_BATCH_MS / 1000}s)` : 'off'}`);
+  if (LOG_TOKEN) console.log('  auth: POSTs require X-Log-Token');
+  else console.warn('  ⚠ auth: LOG_TOKEN not set — ANYONE who can reach this port can append/delete log entries. Put LOG_TOKEN=… in .env');
 });

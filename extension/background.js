@@ -3,14 +3,36 @@
 // session (domain, title, url, seconds) is queued and flushed to the server.
 // The toolbar popup pauses/resumes tracking and excludes individual domains
 // (badge ❚❚ = paused).
-importScripts('defaults.js'); // provides LT_DEFAULT_EXCLUDED, LT_DEFAULT_EXCLUDED_URLS
+//
+// MV3 kills idle service workers, so NOTHING lives only in memory: the in-progress
+// session is kept in chrome.storage.session, the queue + merge state in
+// chrome.storage.local. Every read-modify-write runs through serial() so two
+// events firing together can't overwrite each other's changes.
+importScripts('defaults.js'); // LT_DEFAULT_EXCLUDED(_URLS), ltMatchesPattern, ltCleanUrl
 
 const DEFAULT_ENDPOINT = 'https://git.now.lan';
 const MIN_SECONDS = 5;      // ignore blips shorter than this
 const FLUSH_EVERY_MIN = 0.5;
+const FLUSH_TIMEOUT_MS = 15000;
 const MERGE_WINDOW_MS = 60 * 60 * 1000; // revisits within an hour merge into one log
 
-let current = null; // { url, domain, title, start }
+// ---- serialization: one storage mutation at a time ----
+let lock = Promise.resolve();
+function serial(fn) {
+  const run = lock.then(fn, fn);
+  lock = run.catch(() => {});
+  return run;
+}
+
+// ---- in-progress session, survives service-worker restarts ----
+async function getCurrent() {
+  const { current = null } = await chrome.storage.session.get('current');
+  return current; // { url, domain, title, start }
+}
+async function setCurrent(cur) {
+  if (cur) await chrome.storage.session.set({ current: cur });
+  else await chrome.storage.session.remove('current');
+}
 
 async function seedDefaults() {
   const cur = await chrome.storage.local.get(['excluded', 'excludedUrls']);
@@ -33,17 +55,9 @@ async function isPaused() {
   return paused;
 }
 
-// exclusion entries are exact domains or glob patterns (* = anything), e.g. "*.lan"
-function matchesPattern(domain, pat) {
-  if (!domain || !pat) return false;
-  if (!pat.includes('*')) return domain === pat;
-  const re = new RegExp('^' + pat.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
-  return re.test(domain);
-}
-
 async function isExcluded(domain) {
   const { excluded = [] } = await chrome.storage.local.get('excluded');
-  return excluded.some(p => matchesPattern(domain, p));
+  return excluded.some(p => ltMatchesPattern(domain, p));
 }
 
 // exact-URL exclusions: more specific than a domain — ignore ONE url, not the
@@ -68,6 +82,12 @@ async function updateBadge() {
   });
 }
 
+// queue items carry a local _qid so a flush removes exactly what it sent,
+// never something queued while the request was in flight
+let qidSeq = 0;
+function newQid() { return Date.now().toString(36) + '-' + (qidSeq++).toString(36) + '-' + Math.random().toString(36).slice(2, 6); }
+
+// caller must hold the serial() lock
 async function queue(events) {
   if (!events.length) return;
   const { q = [] } = await chrome.storage.local.get('q');
@@ -77,22 +97,23 @@ async function queue(events) {
       // compact: an unsent revision to the same log is superseded by this one
       next = next.filter(x => !(x.type === 'revision' && x.target === ev.target));
     }
-    next = next.concat([ev]);
+    next = next.concat([{ ...ev, _qid: newQid() }]);
   }
   await chrome.storage.local.set({ q: next.slice(-2000) });
 }
 
+// caller must hold the serial() lock
 async function endSession(now) {
-  if (!current) return;
-  const secs = Math.round((now - current.start) / 1000);
-  const s = current;
-  current = null;
+  const s = await getCurrent();
+  if (!s) return;
+  await setCurrent(null);
+  const secs = Math.round((now - s.start) / 1000);
   if (secs < MIN_SECONDS) return;
   const endIso = new Date(now).toISOString();
   const title = (s.title || '').slice(0, 200);
-  const url = s.url.split('#')[0].slice(0, 500);
+  const url = ltCleanUrl(s.url); // no query strings/tokens in the public log
 
-  // merge with an earlier visit to the same full URL within the past hour:
+  // merge with an earlier visit to the same URL within the past hour:
   // instead of a new log, send a revision that grows the existing one
   const { aggs = {} } = await chrome.storage.local.get('aggs');
   const a = aggs[url];
@@ -130,6 +151,7 @@ async function endSession(now) {
   await queue([ev]);
 }
 
+// caller must hold the serial() lock
 async function startSession(tab) {
   const now = Date.now();
   await endSession(now);
@@ -138,59 +160,83 @@ async function startSession(tab) {
   const domain = domainOf(tab.url);
   if (await isExcluded(domain)) return; // domain opted out via popup
   if (await isExcludedUrl(tab.url)) return; // this exact URL opted out
-  current = { url: tab.url, domain, title: tab.title, start: now };
+  await setCurrent({ url: tab.url, domain, title: tab.title, start: now });
 }
 
-async function refreshActive() {
+async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  await startSession(tab);
+  return tab;
+}
+
+function refreshActive() {
+  return serial(async () => startSession(await activeTab()));
+}
+
+function finishSession() {
+  return serial(() => endSession(Date.now()));
+}
+
+// drop the in-progress session without logging it (site/URL just got excluded)
+function discardIf(pred) {
+  return serial(async () => {
+    const cur = await getCurrent();
+    if (cur && pred(cur)) await setCurrent(null);
+    else await startSession(await activeTab());
+  });
 }
 
 // react to pause / exclusion changes from anywhere (popup or options page)
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.paused) {
-    if (changes.paused.newValue) endSession(Date.now());
+    if (changes.paused.newValue) finishSession();
     else refreshActive();
     updateBadge();
   }
   if (changes.excluded) {
     const list = changes.excluded.newValue || [];
-    if (current && list.some(p => matchesPattern(current.domain, p))) current = null; // discard in-progress session, don't log it
-    else refreshActive(); // domain re-enabled: start tracking if it's the active tab
+    discardIf(cur => list.some(p => ltMatchesPattern(cur.domain, p)));
   }
   if (changes.excludedUrls) {
     const list = changes.excludedUrls.newValue || [];
-    if (current && list.some(u => normUrl(u) === normUrl(current.url))) current = null; // discard in-progress session
-    else refreshActive();
+    discardIf(cur => list.some(u => normUrl(u) === normUrl(cur.url)));
   }
 });
 
-chrome.tabs.onActivated.addListener(refreshActive);
+chrome.tabs.onActivated.addListener(() => refreshActive());
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
-  // same tab navigated somewhere new
-  if (tab.active && info.url) startSession(tab);
-  else if (tab.active && info.title && current && tab.url === current.url) current.title = info.title;
+  if (!tab.active) return;
+  if (info.url) {
+    // same tab navigated somewhere new
+    serial(() => startSession(tab));
+  } else if (info.title) {
+    serial(async () => {
+      const cur = await getCurrent();
+      if (cur && tab.url === cur.url) await setCurrent({ ...cur, title: info.title });
+    });
+  }
 });
-chrome.windows.onFocusChanged.addListener(async (windowId) => {
-  if (windowId === chrome.windows.WINDOW_ID_NONE) await endSession(Date.now());
-  else await refreshActive();
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) finishSession();
+  else refreshActive();
 });
 chrome.idle.setDetectionInterval(120);
-chrome.idle.onStateChanged.addListener(async (state) => {
-  if (state !== 'active') await endSession(Date.now());
-  else await refreshActive();
+chrome.idle.onStateChanged.addListener((state) => {
+  if (state !== 'active') finishSession();
+  else refreshActive();
 });
 
 // YouTube watches arrive from the content script, reported periodically during
 // playback. We merge repeats of the same session (msg.key) into one growing log:
 // the first report writes a fresh 'youtube' event, later ones send a revision.
+// caller must hold the serial() lock
 async function handleYtWatch(msg) {
   if (await isPaused()) return;
   if (await isExcluded('youtube.com')) return;
+  const url = 'https://www.youtube.com/watch?v=' + encodeURIComponent(msg.videoId);
+  if (await isExcludedUrl(url)) return;
   const now = Date.now();
   const secs = Math.round(msg.secs);
-  const url = 'https://www.youtube.com/watch?v=' + msg.videoId;
   const key = msg.key || (msg.videoId + '|' + msg.start);
   const { ytaggs = {} } = await chrome.storage.local.get('ytaggs');
   const a = ytaggs[key];
@@ -226,26 +272,51 @@ async function handleYtWatch(msg) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.kind === 'yt-watch' && msg.secs >= MIN_SECONDS) {
-    handleYtWatch(msg).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    serial(() => handleYtWatch(msg)).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
     return true;
   }
 });
 
-// periodic flush to the server (already-queued events still send while paused)
-chrome.alarms.create('flush', { periodInMinutes: FLUSH_EVERY_MIN });
-chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== 'flush') return;
-  const { q = [], endpoint = DEFAULT_ENDPOINT } = await chrome.storage.local.get(['q', 'endpoint']);
-  if (!q.length) return;
+// periodic flush to the server (already-queued events still send while paused).
+// The POST runs outside the lock so tracking isn't blocked on the network; on
+// success only the items that were actually sent are removed from the queue.
+let flushing = false;
+async function flush() {
+  if (flushing) return;
+  flushing = true;
   try {
+    const { q = [], endpoint = DEFAULT_ENDPOINT } = await chrome.storage.local.get(['q', 'endpoint']);
+    if (!q.length) return;
+    const sentIds = new Set(q.map(e => e._qid));
+    const body = q.map(({ _qid, ...ev }) => ev);
     const res = await fetch(endpoint.trim().replace(/\/+$/, '') + '/log', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(q),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(FLUSH_TIMEOUT_MS),
     });
-    if (res.ok) await chrome.storage.local.set({ q: [] }); // keep queue on failure — nothing is lost
-  } catch { /* server offline; retry next alarm */ }
+    if (!res.ok) return; // keep queue on failure — nothing is lost
+    await serial(async () => {
+      const { q: now = [] } = await chrome.storage.local.get('q');
+      await chrome.storage.local.set({ q: now.filter(e => !sentIds.has(e._qid)) });
+    });
+  } catch { /* server offline / timeout; retry next alarm */ }
+  finally { flushing = false; }
+}
+
+chrome.alarms.create('flush', { periodInMinutes: FLUSH_EVERY_MIN });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'flush') flush();
 });
 
 chrome.runtime.onStartup.addListener(() => { refreshActive(); updateBadge(); });
-chrome.runtime.onInstalled.addListener(async () => { await seedDefaults(); refreshActive(); updateBadge(); });
+chrome.runtime.onInstalled.addListener(async () => {
+  await seedDefaults();
+  // items queued by the old version have no _qid; give them one so flush can track them
+  await serial(async () => {
+    const { q = [] } = await chrome.storage.local.get('q');
+    if (q.some(e => !e._qid)) await chrome.storage.local.set({ q: q.map(e => e._qid ? e : { ...e, _qid: newQid() }) });
+  });
+  refreshActive();
+  updateBadge();
+});

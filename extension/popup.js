@@ -20,13 +20,8 @@ function normUrl(url) {
   return (url || '').split('#')[0].replace(/\/+$/, '').toLowerCase();
 }
 
-// glob patterns: * = anything, e.g. "*.lan"
-function matchesPattern(dom, pat) {
-  if (!dom || !pat) return false;
-  if (!pat.includes('*')) return dom === pat;
-  const re = new RegExp('^' + pat.split('*').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
-  return re.test(dom);
-}
+// glob patterns: * = anything, e.g. "*.lan" (shared with the service worker, defaults.js)
+const matchesPattern = ltMatchesPattern;
 function matchingEntries(dom) {
   return excluded.filter(p => matchesPattern(dom, p));
 }

@@ -1,0 +1,1 @@
+__logEvent({"domain":"biblehub.com","end":"2026-12-24T23:21:40.131Z","secs":25,"source":"chrome","title":"Ecclesiastes 6:9 Better what the eye can see than the wandering of desire. This too is futile and a pursuit of the wind.","ts":"2026-12-24T23:21:14.942Z","type":"web","url":"https://biblehub.com/ecclesiastes/6-9.htm"});

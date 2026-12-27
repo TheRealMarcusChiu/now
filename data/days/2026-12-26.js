@@ -1,0 +1,1 @@
+__logEvent({"secs":15,"source":"chrome","title":"Principles Of Courtship ❃Paul Washer❃","ts":"2026-12-26T17:43:29.561Z","type":"youtube","url":"https://www.youtube.com/watch?v=Y_SqizXDXbU","videoId":"Y_SqizXDXbU"});

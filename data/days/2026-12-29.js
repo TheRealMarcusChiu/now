@@ -1,0 +1,1 @@
+__logEvent({"domain":"youtube.com","source":"chrome-manual","title":"(22) If You Don't Love Her Soul, Don't Get Married | Peter Kreeft - YouTube","ts":"2026-12-29T05:15:58.668Z","type":"web","url":"https://www.youtube.com/shorts/2v4CUk3AlP8"});
